@@ -207,10 +207,11 @@ function renderLegend(breaks,metric){
     return;
   }
   let html='';
-  for(let i=0;i<m.colors.length;i++)
+  for(let i=0;i<m.colors.length;i++){
     const lo=m.fmt(breaks[i]);
     const hi=breaks[i+1]===Infinity?'+':(' – '+m.fmt(breaks[i+1]));
     html+=`<div class="leg-item"><div class="sw" style="background:${m.colors[i]}"></div>${lo}${hi}</div>`;
+  }
   html+=`<div class="leg-item"><div class="sw" style="background:#d0d0d0"></div>No data</div>`;
   document.getElementById('legend').innerHTML=html;
 }
