@@ -483,8 +483,8 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
 
     geojson.features=geojson.features.filter(f=>f.properties._d!==null);
     const breaks=m.fixedBreaks||quantiles(vals,m.nClasses);
-    console.log(`Geometry: ${geo.features.length} tracts, ACS matches: ${vals.length}`);
-    if(!m.fixedBreaks&&vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
+    console.log(`Geometry: ${geojson.features.length}, ACS matches: ${vals.length}`);
+    if(!m.fixedBreaks&&vals.length===0) throw new Error(`Geometry loaded (${geojson.features.length} features) but 0 matched ACS data — GEOID mismatch`);
     renderLegend(breaks,metric);
 
     tractLayer=L.geoJSON(geojson,{
