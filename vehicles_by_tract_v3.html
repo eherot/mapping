@@ -90,9 +90,24 @@ const STATES=[
   {n:'West Virginia',f:'54'},{n:'Wisconsin',f:'55'},{n:'Wyoming',f:'56'}
 ];
 const METRICS={
-  avg:{label:'Avg vehicles / household',colors:['#EFF7FF','#BDD9F2','#5BA4DC','#1A5FA5','#0B2F52'],fmt:v=>v.toFixed(2)},
-  pctNone:{label:'% with no vehicle',colors:['#FFF5F5','#FFBDBD','#FC6161','#C0392B','#6B0A0A'],fmt:v=>v.toFixed(1)+'%'},
-  pct2plus:{label:'% with 2+ vehicles',colors:['#F2FBF2','#B8E6B8','#4CAF4C','#1B6B1B','#0A340A'],fmt:v=>v.toFixed(1)+'%'}
+  avg:{
+    label:'Avg vehicles / household',
+    nClasses:7,
+    colors:['#FFF7BC','#FEE391','#FEC44F','#88BFDF','#3690C0','#0570B0','#023858'],
+    fmt:v=>v.toFixed(2)
+  },
+  pctNone:{
+    label:'% with no vehicle',
+    nClasses:5,
+    colors:['#FFF5F5','#FFBDBD','#FC6161','#C0392B','#6B0A0A'],
+    fmt:v=>v.toFixed(1)+'%'
+  },
+  pct2plus:{
+    label:'% with 2+ vehicles',
+    nClasses:5,
+    colors:['#F2FBF2','#B8E6B8','#4CAF4C','#1B6B1B','#0A340A'],
+    fmt:v=>v.toFixed(1)+'%'
+  }
 };
 
 const sel=document.getElementById('stateSelect');
@@ -248,7 +263,7 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
       if(f.properties._d) vals.push(f.properties._d[metric]);
     });
 
-    const breaks=quantiles(vals,5);
+    const breaks=quantiles(vals,m.nClasses);
     console.log(`Geometry: ${geo.features.length} tracts, ACS matches: ${vals.length}`);
     if(vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
     renderLegend(breaks,metric);
