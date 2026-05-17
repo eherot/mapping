@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vehicles per Household by Census Tract</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f4f0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{padding:10px 16px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex-shrink:0}
+h1{font-size:15px;font-weight:600;color:#111;white-space:nowrap}
+.ctrl{display:flex;align-items:center;gap:6px}
+label{font-size:12px;color:#555}
+select,input[type=text]{font-size:12px;padding:4px 8px;border:1px solid #ccc;border-radius:6px;background:#fff}
+input[type=text]{width:220px;font-family:monospace}
+input[type=text].ok{border-color:#4caf50}
+input[type=text].err{border-color:#e53e3e}
+button{font-size:12px;padding:5px 14px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer;font-weight:500}
+button:hover{background:#f0f0f0}
+button:disabled{opacity:.5;cursor:not-allowed}
+#status{font-size:12px;color:#888}
+#keylink{font-size:11px;color:#1a7abf;text-decoration:none}
+#keylink:hover{text-decoration:underline}
+#main{display:flex;flex:1;min-height:0}
+#sidebar{width:230px;min-width:230px;background:#fff;border-right:1px solid #ddd;padding:14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;flex-shrink:0}
+#map{flex:1}
+.sh{font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+.leg-item{display:flex;align-items:center;gap:6px;font-size:12px;color:#555;margin-bottom:3px}
+.sw{width:14px;height:14px;border-radius:3px;flex-shrink:0;border:1px solid rgba(0,0,0,.1)}
+.iname{font-size:13px;font-weight:600;color:#111;margin-bottom:8px;line-height:1.35}
+.ir{display:flex;justify-content:space-between;font-size:12px;color:#666;padding:3px 0;border-bottom:1px solid #f5f5f5}
+.iv{color:#111;font-weight:600}
+.hint{font-size:12px;color:#aaa;line-height:1.6}
+.attr{font-size:10px;color:#ccc;line-height:1.5;margin-top:auto;padding-top:8px;border-top:1px solid #f0f0f0}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚗 Vehicles per Household — Census Tract</h1>
+  <div class="ctrl">
+    <label>State</label>
+    <select id="stateSelect"></select>
+  </div>
+  <div class="ctrl">
+    <label>Metric</label>
+    <select id="metricSelect">
+      <option value="avg">Avg vehicles / household</option>
+      <option value="pctNone">% with no vehicle</option>
+      <option value="pct2plus">% with 2+ vehicles</option>
+    </select>
+  </div>
+  <div class="ctrl">
+    <label>Census API key</label>
+    <input type="text" id="apiKey" placeholder="Paste your key here" autocomplete="off"/>
+    <a id="keylink" href="https://api.census.gov/data/key_signup.html" target="_blank">Get free key ↗</a>
+  </div>
+  <button id="loadBtn">Load map</button>
+  <span id="status"></span>
+</header>
+<div id="main">
+  <div id="sidebar">
+    <div id="leg-wrap" style="display:none">
+      <div class="sh" id="leg-title"></div>
+      <div id="legend"></div>
+    </div>
+    <div id="info-panel">
+      <p class="hint">Paste your Census API key above, choose a state, and click Load map.<br><br>Keys are free and emailed instantly at api.census.gov/data/key_signup.html</p>
+    </div>
+    <div class="attr">ACS 2022 5-year estimates · Table B08201<br>Geometry: Census TIGER/Line 2022<br>5-class quantile classification</div>
+  </div>
+  <div id="map"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const STATES=[
+  {n:'Alabama',f:'01'},{n:'Alaska',f:'02'},{n:'Arizona',f:'04'},{n:'Arkansas',f:'05'},
+  {n:'California',f:'06'},{n:'Colorado',f:'08'},{n:'Connecticut',f:'09'},{n:'Delaware',f:'10'},
+  {n:'D.C.',f:'11'},{n:'Florida',f:'12'},{n:'Georgia',f:'13'},{n:'Hawaii',f:'15'},
+  {n:'Idaho',f:'16'},{n:'Illinois',f:'17'},{n:'Indiana',f:'18'},{n:'Iowa',f:'19'},
+  {n:'Kansas',f:'20'},{n:'Kentucky',f:'21'},{n:'Louisiana',f:'22'},{n:'Maine',f:'23'},
+  {n:'Maryland',f:'24'},{n:'Massachusetts',f:'25'},{n:'Michigan',f:'26'},{n:'Minnesota',f:'27'},
+  {n:'Mississippi',f:'28'},{n:'Missouri',f:'29'},{n:'Montana',f:'30'},{n:'Nebraska',f:'31'},
+  {n:'Nevada',f:'32'},{n:'New Hampshire',f:'33'},{n:'New Jersey',f:'34'},{n:'New Mexico',f:'35'},
+  {n:'New York',f:'36'},{n:'North Carolina',f:'37'},{n:'North Dakota',f:'38'},{n:'Ohio',f:'39'},
+  {n:'Oklahoma',f:'40'},{n:'Oregon',f:'41'},{n:'Pennsylvania',f:'42'},{n:'Rhode Island',f:'44'},
+  {n:'South Carolina',f:'45'},{n:'South Dakota',f:'46'},{n:'Tennessee',f:'47'},{n:'Texas',f:'48'},
+  {n:'Utah',f:'49'},{n:'Vermont',f:'50'},{n:'Virginia',f:'51'},{n:'Washington',f:'53'},
+  {n:'West Virginia',f:'54'},{n:'Wisconsin',f:'55'},{n:'Wyoming',f:'56'}
+];
+const METRICS={
+  avg:{label:'Avg vehicles / household',colors:['#EFF7FF','#BDD9F2','#5BA4DC','#1A5FA5','#0B2F52'],fmt:v=>v.toFixed(2)},
+  pctNone:{label:'% with no vehicle',colors:['#FFF5F5','#FFBDBD','#FC6161','#C0392B','#6B0A0A'],fmt:v=>v.toFixed(1)+'%'},
+  pct2plus:{label:'% with 2+ vehicles',colors:['#F2FBF2','#B8E6B8','#4CAF4C','#1B6B1B','#0A340A'],fmt:v=>v.toFixed(1)+'%'}
+};
+
+const sel=document.getElementById('stateSelect');
+STATES.forEach(s=>{
+  const o=document.createElement('option');
+  o.value=s.f; o.textContent=s.n;
+  if(s.f==='25') o.selected=true;
+  sel.appendChild(o);
+});
+
+// Persist key in localStorage
+const keyInput=document.getElementById('apiKey');
+if(localStorage.getItem('censusApiKey')) keyInput.value=localStorage.getItem('censusApiKey');
+keyInput.addEventListener('input',()=>{
+  localStorage.setItem('censusApiKey',keyInput.value.trim());
+  keyInput.className=keyInput.value.trim().length>10?'ok':'';
+});
+if(keyInput.value.trim().length>10) keyInput.className='ok';
+
+const map=L.map('map').setView([42.35,-71.9],8);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',{
+  attribution:'&copy; OpenStreetMap &copy; CARTO',maxZoom:19,subdomains:'abcd'
+}).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',{
+  attribution:'',maxZoom:19,subdomains:'abcd',pane:'shadowPane'
+}).addTo(map);
+
+let tractLayer=null;
+function setStatus(m){document.getElementById('status').textContent=m}
+
+function quantiles(vals,n){
+  const s=[...vals].filter(v=>v!=null&&!isNaN(v)&&v>=0).sort((a,b)=>a-b);
+  if(!s.length) return[];
+  return Array.from({length:n+1},(_,i)=>s[Math.min(Math.floor(i/n*s.length),s.length-1)]);
+}
+function colorFor(val,breaks,colors){
+  if(val==null||isNaN(val)) return'#d0d0d0';
+  for(let i=0;i<colors.length;i++) if(val<=breaks[i+1]) return colors[i];
+  return colors[colors.length-1];
+}
+
+async function fetchACS(fips,key){
+  const vars='B08201_001E,B08201_002E,B08201_003E,B08201_004E,B08201_005E,B08201_006E';
+  let url=`https://api.census.gov/data/2022/acs/acs5?get=NAME,${vars}&for=tract:*&in=state:${fips}`;
+  if(key) url+=`&key=${key}`;
+  const r=await fetch(url);
+  const body=await r.text();
+  if(body.includes('missing')||body.includes('Invalid Key')||body.includes('error')){
+    throw new Error('Census API key issue: '+body.slice(0,120));
+  }
+  const [hdr,...rows]=JSON.parse(body);
+  const out={};
+  rows.forEach(row=>{
+    const o=Object.fromEntries(hdr.map((h,i)=>[h,row[i]]));
+    const total=+o.B08201_001E;
+    if(!total||total<0) return;
+    const none=Math.max(0,+o.B08201_002E||0);
+    const one=Math.max(0,+o.B08201_003E||0);
+    const two=Math.max(0,+o.B08201_004E||0);
+    const three=Math.max(0,+o.B08201_005E||0);
+    const fourP=Math.max(0,+o.B08201_006E||0);
+    out[o.state+o.county+o.tract]={
+      name:o.NAME,total,none,one,two,three,fourP,
+      avg:(one+2*two+3*three+4*fourP)/total,
+      pctNone:none/total*100,
+      pct2plus:(two+three+fourP)/total*100
+    };
+  });
+  return out;
+}
+
+async function fetchGeo(fips){
+  const url=`https://www2.census.gov/geo/tiger/GENZ2022/json/gz_2022_${fips}_140_00_500k.json`;
+  setStatus('Downloading tract boundaries…');
+  const r=await fetch(url);
+  if(!r.ok) throw new Error(`Geometry fetch failed (${r.status})`);
+  return r.json();
+}
+
+function renderLegend(breaks,metric){
+  const m=METRICS[metric];
+  document.getElementById('leg-wrap').style.display='';
+  document.getElementById('leg-title').textContent=m.label;
+  let html='';
+  for(let i=0;i<m.colors.length;i++)
+    html+=`<div class="leg-item"><div class="sw" style="background:${m.colors[i]}"></div>${m.fmt(breaks[i])} – ${m.fmt(breaks[i+1])}</div>`;
+  html+=`<div class="leg-item"><div class="sw" style="background:#d0d0d0"></div>No data</div>`;
+  document.getElementById('legend').innerHTML=html;
+}
+
+function showInfo(d){
+  const p=document.getElementById('info-panel');
+  if(!d){p.innerHTML='<p class="hint">Click any tract for its vehicle breakdown.</p>';return;}
+  const pct=v=>(v/d.total*100).toFixed(1)+'%';
+  p.innerHTML=`
+    <div class="iname">${d.name}</div>
+    <div class="ir"><span>Total households</span><span class="iv">${d.total.toLocaleString()}</span></div>
+    <div class="ir"><span>Avg vehicles</span><span class="iv">${d.avg.toFixed(2)}</span></div>
+    <div style="margin-top:4px">
+    <div class="ir"><span>No vehicle</span><span class="iv">${pct(d.none)} <small style="color:#aaa">(${d.none.toLocaleString()})</small></span></div>
+    <div class="ir"><span>1 vehicle</span><span class="iv">${pct(d.one)} <small style="color:#aaa">(${d.one.toLocaleString()})</small></span></div>
+    <div class="ir"><span>2 vehicles</span><span class="iv">${pct(d.two)} <small style="color:#aaa">(${d.two.toLocaleString()})</small></span></div>
+    <div class="ir"><span>3 vehicles</span><span class="iv">${pct(d.three)} <small style="color:#aaa">(${d.three.toLocaleString()})</small></span></div>
+    <div class="ir"><span>4+ vehicles</span><span class="iv">${pct(d.fourP)} <small style="color:#aaa">(${d.fourP.toLocaleString()})</small></span></div>
+    </div>`;
+}
+
+document.getElementById('loadBtn').addEventListener('click',async()=>{
+  const fips=sel.value;
+  const metric=document.getElementById('metricSelect').value;
+  const key=keyInput.value.trim();
+  const m=METRICS[metric];
+  const btn=document.getElementById('loadBtn');
+
+  if(!key){
+    keyInput.className='err';
+    keyInput.focus();
+    setStatus('⚠ Paste your Census API key first');
+    return;
+  }
+
+  btn.disabled=true;
+  document.getElementById('leg-wrap').style.display='none';
+  document.getElementById('info-panel').innerHTML='';
+  if(tractLayer){map.removeLayer(tractLayer);tractLayer=null;}
+
+  try{
+    setStatus('Fetching ACS vehicle data…');
+    const acs=await fetchACS(fips,key);
+    const geo=await fetchGeo(fips);
+
+    setStatus('Computing color scale…');
+    const vals=[];
+    geo.features.forEach(f=>{
+      const props=f.properties;
+      const geoid=props.GEO_ID?props.GEO_ID.split('US')[1]:((props.STATE||'')+(props.COUNTY||'')+(props.TRACT||''));
+      f.properties._d=acs[geoid]||null;
+      if(f.properties._d) vals.push(f.properties._d[metric]);
+    });
+
+    const breaks=quantiles(vals,5);
+    renderLegend(breaks,metric);
+
+    tractLayer=L.geoJSON(geo,{
+      style:f=>{
+        const d=f.properties._d;
+        return{fillColor:colorFor(d?d[metric]:null,breaks,m.colors),weight:0.5,color:'#fff',fillOpacity:0.85};
+      },
+      onEachFeature:(f,layer)=>{
+        layer.on({
+          click:()=>showInfo(f.properties._d),
+          mouseover:e=>{e.target.setStyle({weight:1.5,color:'#333',fillOpacity:0.95});e.target.bringToFront();},
+          mouseout:e=>tractLayer.resetStyle(e.target)
+        });
+      }
+    }).addTo(map);
+
+    map.fitBounds(tractLayer.getBounds(),{padding:[10,10]});
+    const n=geo.features.length, matched=geo.features.filter(f=>f.properties._d).length;
+    setStatus(`✓ ${n.toLocaleString()} tracts · ${matched.toLocaleString()} matched`);
+    showInfo(null);
+    keyInput.className='ok';
+
+  }catch(err){
+    setStatus('⚠ '+err.message);
+    document.getElementById('info-panel').innerHTML=`<p class="hint" style="color:#c0392b">${err.message}</p>`;
+    console.error(err);
+  }
+  btn.disabled=false;
+});
+</script>
+</body>
+</html>
