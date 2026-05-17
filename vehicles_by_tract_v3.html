@@ -63,6 +63,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <option value="pctNone">% with no vehicle</option>
       <option value="pct1">% with 1 vehicle</option>
       <option value="pct2plus">% with 2+ vehicles</option>
+      <optgroup label="Commute mode (workers 16+)">
+        <option value="pctDriveAlone">% drove alone to work</option>
+        <option value="pctTransit">% took public transit to work</option>
+        <option value="pctWalk">% walked to work</option>
+        <option value="pctWFH">% worked from home</option>
+      </optgroup>
     </select>
   </div>
   <div class="ctrl">
@@ -85,8 +91,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div style="border-top:1px solid #f0f0f0;padding-top:8px">
       <div class="sh">Fill opacity</div>
       <div style="display:flex;align-items:center;gap:8px">
-        <input type="range" id="opacitySlider" min="10" max="100" value="85" style="flex:1">
-        <span id="opacityVal" style="font-size:11px;color:#555;min-width:28px;text-align:right">85%</span>
+        <input type="range" id="opacitySlider" min="10" max="100" value="30" style="flex:1">
+        <span id="opacityVal" style="font-size:11px;color:#555;min-width:28px;text-align:right">30%</span>
       </div>
     </div>
     <div style="border-top:1px solid #f0f0f0;padding-top:8px">
@@ -144,7 +150,31 @@ const METRICS={
     label:'% with 2+ vehicles',
     nClasses:5,
     colors:['#F2FBF2','#B8E6B8','#4CAF4C','#1B6B1B','#0A340A'],
-    fmt:v=>v.toFixed(1)+'%'
+    fmt:v=>v!=null?v.toFixed(1)+'%':'N/A'
+  },
+  pctDriveAlone:{
+    label:'% drove alone to work',
+    nClasses:5,
+    colors:['#FFF5EB','#FDD0A2','#FDAE6B','#E6550D','#7F2704'],
+    fmt:v=>v!=null?v.toFixed(1)+'%':'N/A'
+  },
+  pctTransit:{
+    label:'% took public transit to work',
+    nClasses:5,
+    colors:['#F7FCF5','#C7E9C0','#74C476','#238B45','#00441B'],
+    fmt:v=>v!=null?v.toFixed(1)+'%':'N/A'
+  },
+  pctWalk:{
+    label:'% walked to work',
+    nClasses:5,
+    colors:['#F7FBFF','#BDD7E7','#6BAED6','#2171B5','#084594'],
+    fmt:v=>v!=null?v.toFixed(1)+'%':'N/A'
+  },
+  pctWFH:{
+    label:'% worked from home',
+    nClasses:5,
+    colors:['#FCFBFD','#DADAEB','#9E9AC8','#6A51A3','#3F007D'],
+    fmt:v=>v!=null?v.toFixed(1)+'%':'N/A'
   }
 };
 
@@ -205,8 +235,12 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.
 
 let tractLayer=null;
 let subwayLayer=null;
+let subwayStationLayer=null;
 let crLayer=null;
-let currentOpacity=0.85;
+let crStationLayer=null;
+let activePopupLayer=null;
+let activePopupObj=null;
+let currentOpacity=0.30;
 function setStatus(m){document.getElementById('status').textContent=m}
 
 document.getElementById('opacitySlider').addEventListener('input',e=>{
@@ -224,47 +258,67 @@ function mbtaLineColor(props){
   return MBTA_LINE_COLORS[line]||'#555';
 }
 
-async function fetchMBTA(type){
-  // MAPC ArcGIS service — rapid transit layer 0, commuter rail layer 1
-  const layer=type==='subway'?3:1;
-  const url=`https://geo.mapc.org/server/rest/services/transportation/MBTA/MapServer/${layer}/query?where=1%3D1&outFields=*&returnGeometry=true&f=geojson&outSR=4326`;
+async function fetchMBTALayer(n){
+  const url=`https://geo.mapc.org/server/rest/services/transportation/MBTA/MapServer/${n}/query?where=1%3D1&outFields=*&returnGeometry=true&f=geojson&outSR=4326`;
   const r=await fetch(url);
-  if(!r.ok) throw new Error('MBTA fetch failed '+r.status);
+  if(!r.ok) throw new Error(`MBTA layer ${n} failed (${r.status})`);
   return r.json();
 }
 
 document.getElementById('subwayCheck').addEventListener('change',async function(){
   const st=document.getElementById('mbta-status');
-  if(!this.checked){if(subwayLayer){map.removeLayer(subwayLayer);subwayLayer=null;}return;}
-  st.textContent='Loading subway…';
+  if(!this.checked){
+    if(subwayLayer){map.removeLayer(subwayLayer);subwayLayer=null;}
+    if(subwayStationLayer){map.removeLayer(subwayStationLayer);subwayStationLayer=null;}
+    return;
+  }
+  st.textContent='Loading rapid transit…';
   try{
-    const geo=await fetchMBTA('subway');
-    subwayLayer=L.geoJSON(geo,{
-      style:f=>({color:mbtaLineColor(f.properties),weight:3,opacity:0.9}),
+    const [linesGeo,stationsGeo]=await Promise.all([fetchMBTALayer(3),fetchMBTALayer(2)]);
+    subwayLayer=L.geoJSON(linesGeo,{
+      style:f=>({color:mbtaLineColor(f.properties),weight:3.5,opacity:0.9}),
       onEachFeature:(f,layer)=>{
-        const name=f.properties.LINE||f.properties.line||'Rapid Transit';
-        layer.bindTooltip(name,{sticky:true,className:'tract-tip'});
+        layer.bindTooltip(f.properties.LINE||f.properties.line||'Rapid Transit',{sticky:true,className:'tract-tip'});
+      }
+    }).addTo(map);
+    subwayStationLayer=L.geoJSON(stationsGeo,{
+      pointToLayer:(f,latlng)=>L.circleMarker(latlng,{
+        radius:5,fillColor:mbtaLineColor(f.properties),color:'#fff',weight:1.5,opacity:1,fillOpacity:1
+      }),
+      onEachFeature:(f,layer)=>{
+        layer.bindTooltip(f.properties.station||f.properties.STATION||'Station',{className:'tract-tip'});
       }
     }).addTo(map);
     st.textContent='';
-  }catch(e){st.textContent='Subway load failed';this.checked=false;}
+  }catch(e){st.textContent='Rapid transit load failed';this.checked=false;console.error(e);}
 });
 
 document.getElementById('crCheck').addEventListener('change',async function(){
   const st=document.getElementById('mbta-status');
-  if(!this.checked){if(crLayer){map.removeLayer(crLayer);crLayer=null;}return;}
+  if(!this.checked){
+    if(crLayer){map.removeLayer(crLayer);crLayer=null;}
+    if(crStationLayer){map.removeLayer(crStationLayer);crStationLayer=null;}
+    return;
+  }
   st.textContent='Loading commuter rail…';
   try{
-    const geo=await fetchMBTA('cr');
-    crLayer=L.geoJSON(geo,{
+    const [linesGeo,stationsGeo]=await Promise.all([fetchMBTALayer(1),fetchMBTALayer(0)]);
+    crLayer=L.geoJSON(linesGeo,{
       style:()=>({color:'#80276C',weight:2,opacity:0.85,dashArray:'6,4'}),
       onEachFeature:(f,layer)=>{
-        const name=f.properties.comm_line||f.properties.COMM_LINE||'Commuter Rail';
-        layer.bindTooltip(name,{sticky:true,className:'tract-tip'});
+        layer.bindTooltip(f.properties.comm_line||f.properties.COMM_LINE||'Commuter Rail',{sticky:true,className:'tract-tip'});
+      }
+    }).addTo(map);
+    crStationLayer=L.geoJSON(stationsGeo,{
+      pointToLayer:(f,latlng)=>L.circleMarker(latlng,{
+        radius:4,fillColor:'#80276C',color:'#fff',weight:1.5,opacity:1,fillOpacity:1
+      }),
+      onEachFeature:(f,layer)=>{
+        layer.bindTooltip(f.properties.station||f.properties.STATION||'CR Station',{className:'tract-tip'});
       }
     }).addTo(map);
     st.textContent='';
-  }catch(e){st.textContent='Commuter rail load failed';this.checked=false;}
+  }catch(e){st.textContent='Commuter rail load failed';this.checked=false;console.error(e);}
 });
 
 function quantiles(vals,n){
@@ -279,7 +333,7 @@ function colorFor(val,breaks,colors){
 }
 
 async function fetchACS(fips,key,year,county){
-  const vars='B08201_001E,B08201_002E,B08201_003E,B08201_004E,B08201_005E,B08201_006E';
+  const vars='B08201_001E,B08201_002E,B08201_003E,B08201_004E,B08201_005E,B08201_006E,B08301_001E,B08301_003E,B08301_010E,B08301_019E,B08301_021E';
   let inParam=`state:${fips}`;
   if(county) inParam+=` county:${county}`;
   let url=`https://api.census.gov/data/${year}/acs/acs5?get=NAME,${vars}&for=tract:*&in=${encodeURIComponent(inParam)}`;
@@ -300,12 +354,21 @@ async function fetchACS(fips,key,year,county){
     const two=Math.max(0,+o.B08201_004E||0);
     const three=Math.max(0,+o.B08201_005E||0);
     const fourP=Math.max(0,+o.B08201_006E||0);
+    const workers=Math.max(0,+o.B08301_001E||0);
+    const driveAlone=Math.max(0,+o.B08301_003E||0);
+    const transit=Math.max(0,+o.B08301_010E||0);
+    const walk=Math.max(0,+o.B08301_019E||0);
+    const wfh=Math.max(0,+o.B08301_021E||0);
     out[o.state+o.county+o.tract]={
-      name:o.NAME,total,none,one,two,three,fourP,
+      name:o.NAME,total,none,one,two,three,fourP,workers,
       avg:(one+2*two+3*three+4*fourP)/total,
       pctNone:none/total*100,
       pct1:one/total*100,
-      pct2plus:(two+three+fourP)/total*100
+      pct2plus:(two+three+fourP)/total*100,
+      pctDriveAlone:workers>0?driveAlone/workers*100:null,
+      pctTransit:workers>0?transit/workers*100:null,
+      pctWalk:workers>0?walk/workers*100:null,
+      pctWFH:workers>0?wfh/workers*100:null
     };
   });
   return out;
@@ -402,6 +465,7 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
       if(f.properties._d) vals.push(f.properties._d[metric]);
     });
 
+    geo.features=geo.features.filter(f=>f.properties._d!==null);
     const breaks=m.fixedBreaks||quantiles(vals,m.nClasses);
     console.log(`Geometry: ${geo.features.length} tracts, ACS matches: ${vals.length}`);
     if(!m.fixedBreaks&&vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
@@ -410,7 +474,7 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
     tractLayer=L.geoJSON(geo,{
       style:f=>{
         const d=f.properties._d;
-        return{fillColor:colorFor(d?d[metric]:null,breaks,m.colors),weight:0.5,color:'#fff',fillOpacity:0.85};
+        return{fillColor:colorFor(d?d[metric]:null,breaks,m.colors),weight:0.5,color:'#fff',fillOpacity:0.30};
       },
       onEachFeature:(f,layer)=>{
         const d=f.properties._d;
@@ -426,9 +490,38 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
               <tr><td style="color:#888;padding-right:8px">3+</td><td>${((d.three+d.fourP)/d.total*100).toFixed(1)}%</td></tr>
             </table>`
           :`GEOID: ${geoid}<br><em style="color:#aaa">No ACS data</em>`;
-        layer.bindTooltip(tipHtml,{sticky:true,opacity:0.95,className:'tract-tip'});
+        const commuteRows=d&&d.workers>0
+          ?`<tr><td colspan="2" style="padding-top:5px;color:#999;font-size:10px;border-top:1px solid #f0f0f0">Commute · ${d.workers.toLocaleString()} workers</td></tr>
+            <tr><td style="color:#888;padding-right:8px">Drove alone</td><td>${d.pctDriveAlone.toFixed(1)}%</td></tr>
+            <tr><td style="color:#888;padding-right:8px">Public transit</td><td>${d.pctTransit.toFixed(1)}%</td></tr>
+            <tr><td style="color:#888;padding-right:8px">Walked</td><td>${d.pctWalk.toFixed(1)}%</td></tr>
+            <tr><td style="color:#888;padding-right:8px">Worked from home</td><td>${d.pctWFH.toFixed(1)}%</td></tr>`
+          :'';
+        const popupHtml=d
+          ?`<strong style="font-size:12px">${d.name}</strong><br>
+            <span style="color:#888;font-size:10px">GEOID: ${geoid}</span>
+            <table style="font-size:11px;border-collapse:collapse;margin-top:4px;width:100%">
+              <tr><td style="color:#888;padding-right:10px">Avg vehicles</td><td><b>${d.avg.toFixed(2)}</b></td></tr>
+              <tr><td style="color:#888;padding-right:10px">No vehicle</td><td>${(d.none/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:10px">1 vehicle</td><td>${(d.one/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:10px">2 vehicles</td><td>${(d.two/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:10px">3+</td><td>${((d.three+d.fourP)/d.total*100).toFixed(1)}%</td></tr>
+              ${commuteRows}
+            </table>`
+          :`<span style="color:#888;font-size:11px">GEOID: ${geoid}<br>No ACS data</span>`;
         layer.on({
-          click:()=>showInfo(f.properties._d),
+          click:e=>{
+            if(activePopupLayer===layer){
+              if(activePopupObj){activePopupObj.remove();activePopupObj=null;}
+              activePopupLayer=null;
+            }else{
+              if(activePopupObj){activePopupObj.remove();activePopupObj=null;}
+              activePopupLayer=layer;
+              activePopupObj=L.popup({maxWidth:260,className:'tract-popup',autoClose:false,closeOnClick:false,closeButton:true})
+                .setLatLng(e.latlng).setContent(popupHtml).openOn(map);
+              showInfo(d);
+            }
+          },
           mouseover:e=>{e.target.setStyle({weight:1.5,color:'#333',fillOpacity:Math.min(0.97,currentOpacity+0.1)});e.target.bringToFront();},
           mouseout:e=>tractLayer.resetStyle(e.target)
         });
