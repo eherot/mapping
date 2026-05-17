@@ -132,6 +132,15 @@ STATES.forEach(s=>{
   sel.appendChild(o);
 });
 
+// Persist key in localStorage — must be defined before loadCounties
+const keyInput=document.getElementById('apiKey');
+if(localStorage.getItem('censusApiKey')) keyInput.value=localStorage.getItem('censusApiKey');
+keyInput.addEventListener('input',()=>{
+  localStorage.setItem('censusApiKey',keyInput.value.trim());
+  keyInput.className=keyInput.value.trim().length>10?'ok':'';
+});
+if(keyInput.value.trim().length>10) keyInput.className='ok';
+
 async function loadCounties(){
   const fips=sel.value;
   const key=keyInput.value.trim();
@@ -142,7 +151,7 @@ async function loadCounties(){
     let url=`https://api.census.gov/data/${year}/acs/acs5?get=NAME&for=county:*&in=state:${fips}`;
     if(key) url+=`&key=${key}`;
     const r=await fetch(url);
-    const [,,...rows]=await r.json();
+    const [,...rows]=await r.json();
     rows.sort((a,b)=>a[0].localeCompare(b[0]));
     cSel.innerHTML='<option value="">All counties</option>';
     rows.forEach(row=>{
@@ -161,15 +170,6 @@ sel.addEventListener('change',loadCounties);
 document.getElementById('yearSelect').addEventListener('change',loadCounties);
 keyInput.addEventListener('change',loadCounties);
 loadCounties();
-
-// Persist key in localStorage
-const keyInput=document.getElementById('apiKey');
-if(localStorage.getItem('censusApiKey')) keyInput.value=localStorage.getItem('censusApiKey');
-keyInput.addEventListener('input',()=>{
-  localStorage.setItem('censusApiKey',keyInput.value.trim());
-  keyInput.className=keyInput.value.trim().length>10?'ok':'';
-});
-if(keyInput.value.trim().length>10) keyInput.className='ok';
 
 const map=L.map('map').setView([42.35,-71.9],8);
 L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',{
