@@ -61,6 +61,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <select id="metricSelect">
       <option value="avg">Avg vehicles / household</option>
       <option value="pctNone">% with no vehicle</option>
+      <option value="pct1">% with 1 vehicle</option>
       <option value="pct2plus">% with 2+ vehicles</option>
     </select>
   </div>
@@ -81,7 +82,24 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div id="info-panel">
       <p class="hint">Paste your Census API key above, choose a state, and click Load map.<br><br>Keys are free and emailed instantly at api.census.gov/data/key_signup.html</p>
     </div>
-    <div class="attr">ACS 2022 5-year estimates · Table B08201<br>Geometry: Census TIGER/Line 2022<br>5-class quantile classification</div>
+    <div style="border-top:1px solid #f0f0f0;padding-top:8px">
+      <div class="sh">Fill opacity</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <input type="range" id="opacitySlider" min="10" max="100" value="85" style="flex:1">
+        <span id="opacityVal" style="font-size:11px;color:#555;min-width:28px;text-align:right">85%</span>
+      </div>
+    </div>
+    <div style="border-top:1px solid #f0f0f0;padding-top:8px">
+      <div class="sh">MBTA overlays</div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-bottom:4px">
+        <input type="checkbox" id="subwayCheck"> Rapid transit (subway)
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+        <input type="checkbox" id="crCheck"> Commuter rail
+      </label>
+      <div id="mbta-status" style="font-size:10px;color:#aaa;margin-top:4px"></div>
+    </div>
+    <div class="attr">ACS 5-year estimates · Table B08201<br>Geometry: Census TIGER/Line<br>Data: MAPC / MassGIS / MBTA</div>
   </div>
   <div id="map"></div>
 </div>
@@ -114,6 +132,12 @@ const METRICS={
     label:'% with no vehicle',
     nClasses:5,
     colors:['#FFF5F5','#FFBDBD','#FC6161','#C0392B','#6B0A0A'],
+    fmt:v=>v.toFixed(1)+'%'
+  },
+  pct1:{
+    label:'% with 1 vehicle',
+    nClasses:5,
+    colors:['#F0F4FF','#BAC8F3','#6B8FE0','#2348B5','#0A1F6B'],
     fmt:v=>v.toFixed(1)+'%'
   },
   pct2plus:{
@@ -180,7 +204,68 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.
 }).addTo(map);
 
 let tractLayer=null;
+let subwayLayer=null;
+let crLayer=null;
+let currentOpacity=0.85;
 function setStatus(m){document.getElementById('status').textContent=m}
+
+document.getElementById('opacitySlider').addEventListener('input',e=>{
+  currentOpacity=+e.target.value/100;
+  document.getElementById('opacityVal').textContent=e.target.value+'%';
+  if(tractLayer) tractLayer.setStyle({fillOpacity:currentOpacity});
+});
+
+const MBTA_LINE_COLORS={
+  'Red':'#DA291C','Orange':'#ED8B00','Blue':'#003DA5',
+  'Green':'#00843D','Silver':'#7C878E','Mattapan':'#DA291C'
+};
+function mbtaLineColor(props){
+  const line=(props.LINE||props.line||'').split('-')[0];
+  return MBTA_LINE_COLORS[line]||'#555';
+}
+
+async function fetchMBTA(type){
+  // MAPC ArcGIS service — rapid transit layer 0, commuter rail layer 1
+  const layer=type==='subway'?0:1;
+  const url=`https://geo.mapc.org/server/rest/services/transportation/MBTA/MapServer/${layer}/query?where=1%3D1&outFields=*&returnGeometry=true&f=geojson&outSR=4326`;
+  const r=await fetch(url);
+  if(!r.ok) throw new Error('MBTA fetch failed '+r.status);
+  return r.json();
+}
+
+document.getElementById('subwayCheck').addEventListener('change',async function(){
+  const st=document.getElementById('mbta-status');
+  if(!this.checked){if(subwayLayer){map.removeLayer(subwayLayer);subwayLayer=null;}return;}
+  st.textContent='Loading subway…';
+  try{
+    const geo=await fetchMBTA('subway');
+    subwayLayer=L.geoJSON(geo,{
+      style:f=>({color:mbtaLineColor(f.properties),weight:3,opacity:0.9}),
+      onEachFeature:(f,layer)=>{
+        const name=f.properties.LINE||f.properties.line||'Rapid Transit';
+        layer.bindTooltip(name,{sticky:true,className:'tract-tip'});
+      }
+    }).addTo(map);
+    st.textContent='';
+  }catch(e){st.textContent='Subway load failed';this.checked=false;}
+});
+
+document.getElementById('crCheck').addEventListener('change',async function(){
+  const st=document.getElementById('mbta-status');
+  if(!this.checked){if(crLayer){map.removeLayer(crLayer);crLayer=null;}return;}
+  st.textContent='Loading commuter rail…';
+  try{
+    const geo=await fetchMBTA('cr');
+    crLayer=L.geoJSON(geo,{
+      style:()=>({color:'#80276C',weight:2,opacity:0.85,dashArray:'6,4'}),
+      onEachFeature:(f,layer)=>{
+        const name=f.properties.comm_line||f.properties.COMM_LINE||'Commuter Rail';
+        layer.bindTooltip(name,{sticky:true,className:'tract-tip'});
+      }
+    }).addTo(map);
+    st.textContent='';
+  }catch(e){st.textContent='Commuter rail load failed';this.checked=false;}
+});
 
 function quantiles(vals,n){
   const s=[...vals].filter(v=>v!=null&&!isNaN(v)&&v>=0).sort((a,b)=>a-b);
@@ -219,6 +304,7 @@ async function fetchACS(fips,key,year,county){
       name:o.NAME,total,none,one,two,three,fourP,
       avg:(one+2*two+3*three+4*fourP)/total,
       pctNone:none/total*100,
+      pct1:one/total*100,
       pct2plus:(two+three+fourP)/total*100
     };
   });
@@ -327,9 +413,23 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
         return{fillColor:colorFor(d?d[metric]:null,breaks,m.colors),weight:0.5,color:'#fff',fillOpacity:0.85};
       },
       onEachFeature:(f,layer)=>{
+        const d=f.properties._d;
+        const geoid=f.properties.GEOID||'';
+        const tipHtml=d
+          ?`<strong style="font-size:12px">${d.name}</strong><br>
+            <span style="color:#888;font-size:10px">GEOID: ${geoid}</span><br>
+            <table style="font-size:11px;border-collapse:collapse;margin-top:3px">
+              <tr><td style="color:#888;padding-right:8px">Avg vehicles</td><td>${d.avg.toFixed(2)}</td></tr>
+              <tr><td style="color:#888;padding-right:8px">No vehicle</td><td>${(d.none/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:8px">1 vehicle</td><td>${(d.one/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:8px">2 vehicles</td><td>${(d.two/d.total*100).toFixed(1)}%</td></tr>
+              <tr><td style="color:#888;padding-right:8px">3+</td><td>${((d.three+d.fourP)/d.total*100).toFixed(1)}%</td></tr>
+            </table>`
+          :`GEOID: ${geoid}<br><em style="color:#aaa">No ACS data</em>`;
+        layer.bindTooltip(tipHtml,{sticky:true,opacity:0.95,className:'tract-tip'});
         layer.on({
           click:()=>showInfo(f.properties._d),
-          mouseover:e=>{e.target.setStyle({weight:1.5,color:'#333',fillOpacity:0.95});e.target.bringToFront();},
+          mouseover:e=>{e.target.setStyle({weight:1.5,color:'#333',fillOpacity:Math.min(0.97,currentOpacity+0.1)});e.target.bringToFront();},
           mouseout:e=>tractLayer.resetStyle(e.target)
         });
       }
