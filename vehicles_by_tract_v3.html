@@ -43,6 +43,20 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <select id="stateSelect"></select>
   </div>
   <div class="ctrl">
+    <label>County</label>
+    <select id="countySelect"><option value="">All counties</option></select>
+  </div>
+  <div class="ctrl">
+    <label>ACS year</label>
+    <select id="yearSelect">
+      <option value="2023">2023</option>
+      <option value="2022" selected>2022</option>
+      <option value="2021">2021</option>
+      <option value="2020">2020</option>
+      <option value="2019">2019</option>
+    </select>
+  </div>
+  <div class="ctrl">
     <label>Metric</label>
     <select id="metricSelect">
       <option value="avg">Avg vehicles / household</option>
@@ -118,6 +132,36 @@ STATES.forEach(s=>{
   sel.appendChild(o);
 });
 
+async function loadCounties(){
+  const fips=sel.value;
+  const key=keyInput.value.trim();
+  const year=document.getElementById('yearSelect').value;
+  const cSel=document.getElementById('countySelect');
+  cSel.innerHTML='<option value="">Loading…</option>';
+  try{
+    let url=`https://api.census.gov/data/${year}/acs/acs5?get=NAME&for=county:*&in=state:${fips}`;
+    if(key) url+=`&key=${key}`;
+    const r=await fetch(url);
+    const [,,...rows]=await r.json();
+    rows.sort((a,b)=>a[0].localeCompare(b[0]));
+    cSel.innerHTML='<option value="">All counties</option>';
+    rows.forEach(row=>{
+      const o=document.createElement('option');
+      o.value=row[2];
+      o.textContent=row[0].split(',')[0];
+      cSel.appendChild(o);
+    });
+    if(fips==='25') cSel.value='025';
+  }catch(e){
+    cSel.innerHTML='<option value="">All counties</option>';
+  }
+}
+
+sel.addEventListener('change',loadCounties);
+document.getElementById('yearSelect').addEventListener('change',loadCounties);
+keyInput.addEventListener('change',loadCounties);
+loadCounties();
+
 // Persist key in localStorage
 const keyInput=document.getElementById('apiKey');
 if(localStorage.getItem('censusApiKey')) keyInput.value=localStorage.getItem('censusApiKey');
@@ -149,9 +193,11 @@ function colorFor(val,breaks,colors){
   return colors[colors.length-1];
 }
 
-async function fetchACS(fips,key){
+async function fetchACS(fips,key,year,county){
   const vars='B08201_001E,B08201_002E,B08201_003E,B08201_004E,B08201_005E,B08201_006E';
-  let url=`https://api.census.gov/data/2022/acs/acs5?get=NAME,${vars}&for=tract:*&in=state:${fips}`;
+  let inParam=`state:${fips}`;
+  if(county) inParam+=` county:${county}`;
+  let url=`https://api.census.gov/data/${year}/acs/acs5?get=NAME,${vars}&for=tract:*&in=${encodeURIComponent(inParam)}`;
   if(key) url+=`&key=${key}`;
   const r=await fetch(url);
   const body=await r.text();
@@ -179,12 +225,14 @@ async function fetchACS(fips,key){
   return out;
 }
 
-async function fetchGeo(fips){
+async function fetchGeo(fips,county){
   const base='https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/8/query';
   const all=[];
   let offset=0;
   while(true){
-    const params=new URLSearchParams({where:`STATE='${fips}'`,outFields:'GEOID',returnGeometry:true,geometryPrecision:4,outSR:4326,f:'geojson',resultOffset:offset,resultRecordCount:1000});
+    let where=`STATE='${fips}'`;
+    if(county) where+=` AND COUNTY='${county}'`;
+    const params=new URLSearchParams({where,outFields:'GEOID',returnGeometry:true,geometryPrecision:4,outSR:4326,f:'geojson',resultOffset:offset,resultRecordCount:1000});
     setStatus(`Fetching tract boundaries… (${all.length} tracts so far)`);
     const r=await fetch(`${base}?${params}`);
     if(!r.ok) throw new Error(`TIGER API error ${r.status}`);
@@ -235,6 +283,8 @@ function showInfo(d){
 
 document.getElementById('loadBtn').addEventListener('click',async()=>{
   const fips=sel.value;
+  const county=document.getElementById('countySelect').value;
+  const year=document.getElementById('yearSelect').value;
   const metric=document.getElementById('metricSelect').value;
   const key=keyInput.value.trim();
   const m=METRICS[metric];
@@ -254,8 +304,8 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
 
   try{
     setStatus('Fetching ACS vehicle data…');
-    const acs=await fetchACS(fips,key);
-    const geo=await fetchGeo(fips);
+    const acs=await fetchACS(fips,key,year,county);
+    const geo=await fetchGeo(fips,county);
 
     setStatus('Computing color scale…');
     const vals=[];
