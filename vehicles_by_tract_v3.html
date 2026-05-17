@@ -92,9 +92,9 @@ const STATES=[
 const METRICS={
   avg:{
     label:'Avg vehicles / household',
-    nClasses:7,
-    colors:['#FFF7BC','#FEE391','#FEC44F','#88BFDF','#3690C0','#0570B0','#023858'],
-    fmt:v=>v.toFixed(2)
+    fixedBreaks:[0,0.25,0.5,0.75,1.0,2.0,Infinity],
+    colors:['#FFF7BC','#FECC5C','#FD8D3C','#E31A1C','#74C9E5','#1A6BA8','#08306B'],
+    fmt:v=>isFinite(v)?v.toFixed(2):''
   },
   pctNone:{
     label:'% with no vehicle',
@@ -208,7 +208,9 @@ function renderLegend(breaks,metric){
   }
   let html='';
   for(let i=0;i<m.colors.length;i++)
-    html+=`<div class="leg-item"><div class="sw" style="background:${m.colors[i]}"></div>${m.fmt(breaks[i])} – ${m.fmt(breaks[i+1])}</div>`;
+    const lo=m.fmt(breaks[i]);
+    const hi=breaks[i+1]===Infinity?'+':(' – '+m.fmt(breaks[i+1]));
+    html+=`<div class="leg-item"><div class="sw" style="background:${m.colors[i]}"></div>${lo}${hi}</div>`;
   html+=`<div class="leg-item"><div class="sw" style="background:#d0d0d0"></div>No data</div>`;
   document.getElementById('legend').innerHTML=html;
 }
@@ -263,9 +265,9 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
       if(f.properties._d) vals.push(f.properties._d[metric]);
     });
 
-    const breaks=quantiles(vals,m.nClasses);
+    const breaks=m.fixedBreaks||quantiles(vals,m.nClasses);
     console.log(`Geometry: ${geo.features.length} tracts, ACS matches: ${vals.length}`);
-    if(vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
+    if(!m.fixedBreaks&&vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
     renderLegend(breaks,metric);
 
     tractLayer=L.geoJSON(geo,{
