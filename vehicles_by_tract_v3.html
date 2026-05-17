@@ -165,7 +165,7 @@ async function fetchACS(fips,key){
 }
 
 async function fetchGeo(fips){
-  const base='https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/14/query';
+  const base='https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/8/query';
   const all=[];
   let offset=0;
   while(true){
@@ -187,6 +187,10 @@ function renderLegend(breaks,metric){
   const m=METRICS[metric];
   document.getElementById('leg-wrap').style.display='';
   document.getElementById('leg-title').textContent=m.label;
+  if(!breaks||breaks.length<2){
+    document.getElementById('legend').innerHTML='<p style="font-size:11px;color:#aaa">No data matched</p>';
+    return;
+  }
   let html='';
   for(let i=0;i<m.colors.length;i++)
     html+=`<div class="leg-item"><div class="sw" style="background:${m.colors[i]}"></div>${m.fmt(breaks[i])} – ${m.fmt(breaks[i+1])}</div>`;
@@ -245,6 +249,8 @@ document.getElementById('loadBtn').addEventListener('click',async()=>{
     });
 
     const breaks=quantiles(vals,5);
+    console.log(`Geometry: ${geo.features.length} tracts, ACS matches: ${vals.length}`);
+    if(vals.length===0) throw new Error(`Geometry loaded (${geo.features.length} tracts) but 0 matched ACS data — GEOID mismatch`);
     renderLegend(breaks,metric);
 
     tractLayer=L.geoJSON(geo,{
