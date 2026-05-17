@@ -226,7 +226,7 @@ function mbtaLineColor(props){
 
 async function fetchMBTA(type){
   // MAPC ArcGIS service — rapid transit layer 0, commuter rail layer 1
-  const layer=type==='subway'?0:1;
+  const layer=type==='subway'?3:1;
   const url=`https://geo.mapc.org/server/rest/services/transportation/MBTA/MapServer/${layer}/query?where=1%3D1&outFields=*&returnGeometry=true&f=geojson&outSR=4326`;
   const r=await fetch(url);
   if(!r.ok) throw new Error('MBTA fetch failed '+r.status);
